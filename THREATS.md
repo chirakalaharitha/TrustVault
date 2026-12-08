@@ -1,8 +1,29 @@
 # TrustVault Threat Model (`THREATS.md`)
 
-This document analyzes the primary security threats against **TrustVault** and maps each threat to its server-side mitigation, implementation location, automated security test, and remaining architectural limitations.
+This document analyzes the assets, trust boundaries, threat actors, and primary security threats against **TrustVault**, mapping each threat to its server-side mitigation, implementation location, automated security test, and residual risk.
 
 ---
+
+## Assets
+1. **Confidential Documents (Bytes & Metadata):** User-uploaded PDF, DOC, DOCX, TXT, PNG, and JPG files stored in Cloudinary (`type: 'authenticated'`) and metadata in MongoDB (`Document`).
+2. **User Credentials & Sessions:** Bcrypt-hashed passwords (`User.passwordHash`), signed JWTs (`jti`, `tokenVersion`), `HttpOnly` session cookies, and server-side revocation records (`RevokedToken`).
+3. **Authorization & Sharing State:** Document ownership (`Document.ownerId`) and live active/revoked permission records (`Share.permission`, `Share.status`).
+4. **Tamper-Evident Audit Ledger:** Append-only SHA-256 hash-chained `AuditLog` entries and `AuditChainHead` state.
+5. **Cloud Infrastructure Secrets:** `JWT_SECRET`, `MONGODB_URI`, and `CLOUDINARY_API_SECRET`.
+
+## Trust Boundaries
+1. **Browser Client <-> Express API (`HTTPS` + `CORS` + `Cookie/Bearer`):** Untrusted boundary. All client input, query parameters, JWTs, filenames, MIME headers, and UI permission states are treated as untrusted and re-validated on the server.
+2. **Express Authorization Layer <-> Private Storage (`Cloudinary Authenticated` / `local_private`):** Only the backend holds storage credentials and generates short-lived (30s) server-only signed download URLs; bytes are streamed through Express after MongoDB permission checks pass.
+3. **Application Layer <-> MongoDB Atlas:** Application enforces append-only Mongoose hooks and atomic `AuditChainHead` compare-and-swap updates inside transactions; production Atlas deployment should enforce least-privilege DB roles.
+
+## Threat Actors
+1. **External Unauthenticated Attacker:** Attempts brute-force logins, ID guessing, unauthenticated API access, or direct cloud storage URL enumeration.
+2. **Malicious Registered User / Recipient (Insider):** Legitimate account holder (User B) attempting IDOR, role escalation, `VIEW`-to-`DOWNLOAD` bypass, or post-revocation replay against User A's documents.
+3. **Privileged Infrastructure / DBA Insider:** Adversary with direct database write access attempting to alter historical audit logs.
+
+---
+
+## Attack Scenarios & Mitigations
 
 ## 1. Insecure Direct Object Reference (IDOR)
 - **Attack Scenario:** User B logs in as a legitimate user and substitutes User A's document ID or share ID in API calls (`GET /api/documents/:id/view`, `PATCH /api/shares/:id`, `DELETE /api/documents/:id`).

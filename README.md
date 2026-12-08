@@ -138,16 +138,18 @@ cd frontend && npm run dev
 ### Authentication
 - `POST /api/auth/register` — Register a new `User` account (`name`, `email`, `password`). Ignores any client-supplied `role`.
 - `POST /api/auth/login` — Rate-limited login; sets `HttpOnly` cookie and returns JWT + user.
-- `POST /api/auth/logout` — Revokes current JWT `jti` in `RevokedToken` and clears cookie.
+- `POST /api/auth/logout` — Revokes current JWT `jti` in `RevokedToken`, records `LOGOUT` audit log, and clears cookie.
 - `GET /api/auth/me` — Returns authenticated user profile from MongoDB.
+- `PATCH /api/auth/profile` — Updates authenticated user's `name` (strictly ignores `role` / mass-assignment) and records `PROFILE_UPDATE`.
+- `POST /api/auth/change-password` — Verifies current password, hashes new password, increments `tokenVersion` to invalidate all prior sessions, and issues a fresh session.
 - `GET /api/users/search?email=...` — Authenticated user email search for sharing.
 
 ### Documents (All Authenticated)
 - `GET /api/documents/dashboard/summary` — Vault metrics & recent activity for current user.
 - `POST /api/documents/upload` — Multipart file upload (`file`, max 10 MB; PDF, DOC, DOCX, TXT, PNG, JPG).
-- `GET /api/documents/my-documents` — List documents owned by authenticated user.
-- `GET /api/documents/shared-with-me` — List active shares received by authenticated user.
-- `GET /api/documents/shared-by-me` — List shares created by authenticated user.
+- `GET /api/documents/my-documents` — List documents owned by authenticated user (supports `search`, `type`, `startDate`, `endDate`, `sort`, `page`, `limit`).
+- `GET /api/documents/shared-with-me` — List active shares received by authenticated user (supports `search`, `type`, `permission`, `page`, `limit`).
+- `GET /api/documents/shared-by-me` — List shares created by authenticated user (supports `search`, `status`, `page`, `limit`).
 - `GET /api/documents/:id` — Metadata & effective permissions (owner or active recipient only).
 - `GET /api/documents/:id/view` — Authenticated inline file stream (`VIEW` or `DOWNLOAD` or Owner).
 - `GET /api/documents/:id/download` — Authenticated attachment stream (`DOWNLOAD` or Owner only; `403` for `VIEW`).
