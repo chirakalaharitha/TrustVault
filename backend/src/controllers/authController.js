@@ -144,6 +144,15 @@ export async function logout(req, res, next) {
         },
         { upsert: true }
       );
+
+      await recordAuditEvent({
+        actorId: req.user._id,
+        action: 'LOGOUT',
+        metadata: {
+          ip: req.ip,
+          userAgent: req.get('user-agent') || ''
+        }
+      });
     }
 
     res.clearCookie(env.cookieName, {
@@ -167,6 +176,102 @@ export async function getMe(req, res) {
     success: true,
     user: req.user.toSafeJSON()
   });
+}
+
+export async function updateProfile(req, res, next) {
+  try {
+    // Strictly whitelist only 'name'; ignore any client-supplied 'role', '_id', or 'tokenVersion'
+    const nextName = req.body.name.trim();
+    const previousName = req.user.name;
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: { name: nextName } },
+      { new: true, runValidators: true }
+    );
+
+    await recordAuditEvent({
+      actorId: req.user._id,
+      action: 'PROFILE_UPDATE',
+      metadata: {
+        event: 'NAME_UPDATED',
+        previousName,
+        newName: nextName,
+        ip: req.ip,
+        userAgent: req.get('user-agent') || ''
+      }
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile updated successfully.',
+      user: updatedUser.toSafeJSON()
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function changePassword(req, res, next) {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    const userWithHash = await User.findById(req.user._id).select('+passwordHash');
+
+    const matches = await bcrypt.compare(currentPassword, userWithHash.passwordHash);
+    if (!matches) {
+      await recordAuditEvent({
+        actorId: req.user._id,
+        action: 'FAILED_ACCESS_ATTEMPT',
+        metadata: {
+          reason: 'INVALID_CURRENT_PASSWORD_ON_CHANGE',
+          ip: req.ip,
+          userAgent: req.get('user-agent') || ''
+        }
+      });
+      return next(new AppError('Current password is incorrect.', 400, 'INVALID_CURRENT_PASSWORD'));
+    }
+
+    const newHash = await bcrypt.hash(newPassword, env.bcryptRounds);
+    // Increment tokenVersion so all prior JWT sessions are immediately invalidated
+    userWithHash.passwordHash = newHash;
+    userWithHash.tokenVersion += 1;
+    await userWithHash.save();
+
+    if (req.authToken?.jti) {
+      await RevokedToken.updateOne(
+        { jti: req.authToken.jti },
+        {
+          $setOnInsert: {
+            jti: req.authToken.jti,
+            userId: req.user._id,
+            expiresAt: req.authToken.exp
+          }
+        },
+        { upsert: true }
+      );
+    }
+
+    const freshToken = issueAuthSession(userWithHash, res);
+
+    await recordAuditEvent({
+      actorId: req.user._id,
+      action: 'PROFILE_UPDATE',
+      metadata: {
+        event: 'PASSWORD_CHANGED_SESSIONS_ROTATED',
+        ip: req.ip,
+        userAgent: req.get('user-agent') || ''
+      }
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Password updated and previous sessions invalidated.',
+      user: userWithHash.toSafeJSON(),
+      token: freshToken
+    });
+  } catch (err) {
+    return next(err);
+  }
 }
 
 function escapeRegex(value) {

@@ -16,6 +16,8 @@ import { formatDateTime, getActionBadgeStyle } from '../utils/formatters.js';
 const ACTIONS = [
   'ALL',
   'LOGIN',
+  'LOGOUT',
+  'PROFILE_UPDATE',
   'UPLOAD',
   'SHARE',
   'PERMISSION_UPDATE',

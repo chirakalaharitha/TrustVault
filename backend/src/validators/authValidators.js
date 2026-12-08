@@ -37,3 +37,27 @@ export const loginValidator = [
     .normalizeEmail(),
   body('password').isString().notEmpty().withMessage('Password is required.')
 ];
+
+export const updateProfileValidator = [
+  body('name')
+    .trim()
+    .notEmpty()
+    .withMessage('Name is required.')
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Name must be between 2 and 100 characters.')
+];
+
+export const changePasswordValidator = [
+  body('currentPassword').isString().notEmpty().withMessage('Current password is required.'),
+  body('newPassword')
+    .isString()
+    .withMessage('New password is required.')
+    .isLength({ min: 8, max: 128 })
+    .withMessage('New password must be between 8 and 128 characters.')
+    .matches(/[a-z]/)
+    .withMessage('New password must contain at least one lowercase letter.')
+    .matches(/[A-Z]/)
+    .withMessage('New password must contain at least one uppercase letter.')
+    .matches(/[0-9]/)
+    .withMessage('New password must contain at least one number.')
+];

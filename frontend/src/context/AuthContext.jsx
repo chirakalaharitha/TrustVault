@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { api, setAuthToken } from '../services/api.js';
+import { toast } from 'react-toastify';
+import { api, registerUnauthorizedHandler, setAuthToken } from '../services/api.js';
 
 const AuthContext = createContext(null);
 
@@ -22,6 +23,17 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      setUser((prev) => {
+        if (prev) {
+          toast.warning('Your session expired or was revoked. Please sign in again.');
+        }
+        return null;
+      });
+    });
+  }, []);
 
   const login = async (credentials) => {
     const res = await api.post('/auth/login', credentials);
@@ -50,8 +62,14 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const updateUserState = (nextUser) => {
+    setUser(nextUser);
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, register, logout, refreshUser, updateUserState }}
+    >
       {children}
     </AuthContext.Provider>
   );

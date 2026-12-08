@@ -107,9 +107,62 @@ export async function uploadDocument(req, res, next) {
   }
 }
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildSortSpec(sortParam) {
+  switch (sortParam) {
+    case 'oldest':
+      return { createdAt: 1 };
+    case 'name_asc':
+      return { originalName: 1 };
+    case 'name_desc':
+      return { originalName: -1 };
+    case 'size_desc':
+      return { size: -1 };
+    case 'size_asc':
+      return { size: 1 };
+    case 'newest':
+    default:
+      return { createdAt: -1 };
+  }
+}
+
 export async function getMyDocuments(req, res, next) {
   try {
-    const docs = await Document.find({ ownerId: req.user._id }).sort({ createdAt: -1 }).lean();
+    const page = Math.max(1, Number(req.query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+    const { search, type, startDate, endDate, sort } = req.query;
+
+    const filter = { ownerId: req.user._id };
+
+    if (search && search.trim()) {
+      filter.originalName = new RegExp(escapeRegex(search.trim()), 'i');
+    }
+    if (type && type !== 'ALL') {
+      const normalized = type.toLowerCase();
+      filter.extension = normalized === 'jpg' ? { $in: ['jpg', 'jpeg'] } : normalized;
+    }
+    if (startDate || endDate) {
+      filter.createdAt = {};
+      if (startDate) filter.createdAt.$gte = new Date(startDate);
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        filter.createdAt.$lte = end;
+      }
+    }
+
+    const [total, docs] = await Promise.all([
+      Document.countDocuments(filter),
+      Document.find(filter)
+        .sort(buildSortSpec(sort))
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean()
+    ]);
+
     const docIds = docs.map((d) => d._id);
 
     const activeShares = await Share.find({
@@ -140,6 +193,12 @@ export async function getMyDocuments(req, res, next) {
 
     return res.status(200).json({
       success: true,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1
+      },
       documents: docs.map((d) => {
         const docShares = sharesByDoc.get(d._id.toString()) || [];
         return {
@@ -163,20 +222,54 @@ export async function getMyDocuments(req, res, next) {
 
 export async function getSharedWithMe(req, res, next) {
   try {
-    const shares = await Share.find({
+    const page = Math.max(1, Number(req.query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+    const search = (req.query.search || '').trim().toLowerCase();
+    const type = (req.query.type || 'ALL').toLowerCase();
+    const permissionFilter = req.query.permission || 'ALL';
+
+    const shareFilter = {
       recipientId: req.user._id,
       status: 'ACTIVE'
-    })
+    };
+    if (permissionFilter === 'VIEW' || permissionFilter === 'DOWNLOAD') {
+      shareFilter.permission = permissionFilter;
+    }
+
+    const shares = await Share.find(shareFilter)
       .populate('documentId')
       .populate('ownerId', 'name email')
       .sort({ createdAt: -1 })
       .lean();
 
-    const validShares = shares.filter((s) => s.documentId !== null);
+    let filtered = shares.filter((s) => s.documentId !== null);
+    if (search) {
+      filtered = filtered.filter(
+        (s) =>
+          s.documentId.originalName.toLowerCase().includes(search) ||
+          (s.ownerId?.email || '').toLowerCase().includes(search)
+      );
+    }
+    if (type && type !== 'all') {
+      filtered = filtered.filter((s) =>
+        type === 'jpg'
+          ? s.documentId.extension === 'jpg' || s.documentId.extension === 'jpeg'
+          : s.documentId.extension === type
+      );
+    }
+
+    const total = filtered.length;
+    const paged = filtered.slice((page - 1) * limit, page * limit);
 
     return res.status(200).json({
       success: true,
-      documents: validShares.map((s) => ({
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1
+      },
+      documents: paged.map((s) => ({
         shareId: s.shareUid,
         permission: s.permission,
         sharedAt: s.createdAt,
@@ -204,19 +297,43 @@ export async function getSharedWithMe(req, res, next) {
 
 export async function getSharedByMe(req, res, next) {
   try {
-    const shares = await Share.find({
-      ownerId: req.user._id
-    })
+    const page = Math.max(1, Number(req.query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+    const search = (req.query.search || '').trim().toLowerCase();
+    const statusFilter = req.query.status || 'ALL';
+
+    const shareFilter = { ownerId: req.user._id };
+    if (statusFilter === 'ACTIVE' || statusFilter === 'REVOKED') {
+      shareFilter.status = statusFilter;
+    }
+
+    const shares = await Share.find(shareFilter)
       .populate('documentId')
       .populate('recipientId', 'name email')
       .sort({ createdAt: -1 })
       .lean();
 
-    const validShares = shares.filter((s) => s.documentId !== null);
+    let filtered = shares.filter((s) => s.documentId !== null);
+    if (search) {
+      filtered = filtered.filter(
+        (s) =>
+          s.documentId.originalName.toLowerCase().includes(search) ||
+          (s.recipientId?.email || '').toLowerCase().includes(search)
+      );
+    }
+
+    const total = filtered.length;
+    const paged = filtered.slice((page - 1) * limit, page * limit);
 
     return res.status(200).json({
       success: true,
-      shares: validShares.map((s) => ({
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1
+      },
+      shares: paged.map((s) => ({
         id: s.shareUid,
         permission: s.permission,
         status: s.status,

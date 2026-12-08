@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 
 export const AUDIT_ACTIONS = [
   'LOGIN',
+  'LOGOUT',
+  'PROFILE_UPDATE',
   'UPLOAD',
   'SHARE',
   'PERMISSION_UPDATE',

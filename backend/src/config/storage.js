@@ -75,7 +75,11 @@ export async function uploadPrivateObject({ buffer, documentUid, extension, mime
 
   ensureCloudinaryConfigured();
   const resourceType = getCloudinaryResourceType(mimeType);
-  const publicId = `${env.cloudinary.folder}/${documentUid}`;
+  // For 'raw' resources, include the extension in public_id so Cloudinary preserves exact filename extension
+  const publicId =
+    resourceType === 'raw'
+      ? `${env.cloudinary.folder}/${documentUid}.${extension}`
+      : `${env.cloudinary.folder}/${documentUid}`;
 
   const result = await new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
@@ -84,9 +88,7 @@ export async function uploadPrivateObject({ buffer, documentUid, extension, mime
         resource_type: resourceType,
         type: 'authenticated',
         overwrite: false,
-        invalidate: true,
-        // Keep raw extension intact for raw resources; images carry format metadata
-        format: resourceType === 'raw' ? extension : undefined
+        invalidate: true
       },
       (error, uploadResult) => {
         if (error) return reject(error);
@@ -119,11 +121,18 @@ export async function getPrivateObjectStream({ storageProvider, storageKey, reso
 
   ensureCloudinaryConfigured();
   const expiresAt = Math.floor(Date.now() / 1000) + 30;
+  // For 'raw' resources whose public_id already ends with .ext, omit format to avoid double extension
+  const effectiveResourceType = resourceType || 'raw';
+  const format =
+    effectiveResourceType === 'raw' && extension && storageKey.endsWith(`.${extension}`)
+      ? ''
+      : extension || '';
+
   const signedDownloadUrl = cloudinary.utils.private_download_url(
     storageKey,
-    extension || '',
+    format,
     {
-      resource_type: resourceType || 'raw',
+      resource_type: effectiveResourceType,
       type: 'authenticated',
       expires_at: expiresAt
     }

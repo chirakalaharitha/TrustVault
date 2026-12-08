@@ -1,11 +1,12 @@
 import { v4 as uuidv4 } from 'uuid';
+import { runInTransaction } from '../config/db.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { AuditChainHead } from '../models/AuditChainHead.js';
 import { computeAuditRecordHash, GENESIS_PREVIOUS_HASH } from '../utils/canonicalHash.js';
 
 const CHAIN_HEAD_ID = 'GLOBAL_AUDIT_CHAIN';
 
-// Serialize audit appends inside this process to preserve strict monotonic sequence order
+// Serialize audit appends inside this Node process to preserve strict monotonic sequence order
 let writeQueue = Promise.resolve();
 
 function enqueueAuditWrite(task) {
@@ -14,20 +15,17 @@ function enqueueAuditWrite(task) {
   return next;
 }
 
-/**
- * Append a single tamper-evident, hash-chained audit record.
- * Protected from client tampering: only called by backend services.
- */
-export async function recordAuditEvent(
+async function appendAuditWithSession(
   { actorId = null, action, documentId = null, targetUserId = null, metadata = {} },
-  session = null
+  session
 ) {
-  return enqueueAuditWrite(async () => {
+  const maxAttempts = 5;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const queryOpts = session ? { session } : {};
 
     let head = await AuditChainHead.findById(CHAIN_HEAD_ID, null, queryOpts);
     if (!head) {
-      // Reconstruct from existing logs if head doc doesn't exist yet (e.g. fresh DB)
       const latestLog = await AuditLog.findOne({}, null, { ...queryOpts, sort: { sequence: -1 } });
       const initialSeq = latestLog ? latestLog.sequence : 0;
       const initialHash = latestLog ? latestLog.currentHash : GENESIS_PREVIOUS_HASH;
@@ -65,6 +63,18 @@ export async function recordAuditEvent(
       previousHash
     });
 
+    // Optimistic compare-and-swap on AuditChainHead protects against concurrent multi-instance writes
+    const updatedHead = await AuditChainHead.findOneAndUpdate(
+      { _id: CHAIN_HEAD_ID, sequence: head.sequence, lastHash: head.lastHash },
+      { $set: { sequence: nextSequence, lastHash: currentHash } },
+      { ...queryOpts, new: true }
+    );
+
+    if (!updatedHead) {
+      if (attempt < maxAttempts) continue;
+      throw new Error('Failed to acquire atomic audit chain head lock after retries.');
+    }
+
     const [createdLog] = await AuditLog.create(
       [
         {
@@ -83,13 +93,20 @@ export async function recordAuditEvent(
       queryOpts
     );
 
-    await AuditChainHead.updateOne(
-      { _id: CHAIN_HEAD_ID },
-      { $set: { sequence: nextSequence, lastHash: currentHash } },
-      queryOpts
-    );
-
     return createdLog;
+  }
+}
+
+/**
+ * Append a single tamper-evident, hash-chained audit record.
+ * Uses process serialization + atomic AuditChainHead CAS + MongoDB transaction when supported.
+ */
+export async function recordAuditEvent(payload, externalSession = null) {
+  return enqueueAuditWrite(async () => {
+    if (externalSession) {
+      return appendAuditWithSession(payload, externalSession);
+    }
+    return runInTransaction((txSession) => appendAuditWithSession(payload, txSession));
   });
 }
 

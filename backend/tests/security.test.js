@@ -408,4 +408,81 @@ describe('TrustVault Mandatory Security & Access Control Suite', () => {
     expect(deleteLogs).toHaveLength(1);
     expect(deleteLogs[0].metadata.documentUid).toBe(doc.id);
   });
+
+  it('audits logout, enforces profile mass-assignment protection, rotates sessions on password change, and preserves hash chain under concurrency', async () => {
+    const user = await registerUser({ name: 'Carol User', email: 'carol@test.com' });
+
+    // Attempt role escalation via profile update
+    const profRes = await request(app)
+      .patch('/api/auth/profile')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ name: 'Carol Updated', role: 'Admin' });
+    expect(profRes.status).toBe(200);
+    expect(profRes.body.user.name).toBe('Carol Updated');
+    expect(profRes.body.user.role).toBe('User');
+
+    // Change password and verify old token is immediately invalidated via tokenVersion
+    const pwRes = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ currentPassword: 'Password123!', newPassword: 'NewPassword456!' });
+    expect(pwRes.status).toBe(200);
+    const freshToken = pwRes.body.token;
+    expect(freshToken).toBeTruthy();
+
+    const oldTokenCheck = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(oldTokenCheck.status).toBe(401);
+
+    const freshTokenCheck = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${freshToken}`);
+    expect(freshTokenCheck.status).toBe(200);
+
+    // Search, type filter, and pagination on my-documents
+    await uploadSampleFile(freshToken, 'alpha-contract.pdf', PDF_BUFFER, 'application/pdf');
+    await uploadSampleFile(freshToken, 'beta-notes.txt', TXT_BUFFER, 'text/plain');
+    await uploadSampleFile(freshToken, 'gamma-notes.txt', TXT_BUFFER, 'text/plain');
+
+    const pdfOnly = await request(app)
+      .get('/api/documents/my-documents?type=pdf&search=alpha')
+      .set('Authorization', `Bearer ${freshToken}`);
+    expect(pdfOnly.status).toBe(200);
+    expect(pdfOnly.body.documents).toHaveLength(1);
+    expect(pdfOnly.body.documents[0].originalName).toBe('alpha-contract.pdf');
+
+    const pageOne = await request(app)
+      .get('/api/documents/my-documents?page=1&limit=2')
+      .set('Authorization', `Bearer ${freshToken}`);
+    expect(pageOne.status).toBe(200);
+    expect(pageOne.body.documents).toHaveLength(2);
+    expect(pageOne.body.pagination.total).toBe(3);
+    expect(pageOne.body.pagination.totalPages).toBe(2);
+
+    // Concurrent audit writes via parallel view requests must keep strict monotonic SHA-256 chain
+    const docId = pdfOnly.body.documents[0].id;
+    const views = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        request(app)
+          .get(`/api/documents/${docId}/view`)
+          .set('Authorization', `Bearer ${freshToken}`)
+      )
+    );
+    views.forEach((v) => expect(v.status).toBe(200));
+
+    // Logout must record LOGOUT audit event
+    const logoutRes = await request(app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${freshToken}`);
+    expect(logoutRes.status).toBe(200);
+
+    const logoutLogs = await AuditLog.find({ action: 'LOGOUT' }).lean();
+    expect(logoutLogs).toHaveLength(1);
+
+    const { verifyAuditChain } = await import('../src/services/auditService.js');
+    const chain = await verifyAuditChain();
+    expect(chain.globalChainValid).toBe(true);
+    expect(chain.brokenEntries).toHaveLength(0);
+  });
 });

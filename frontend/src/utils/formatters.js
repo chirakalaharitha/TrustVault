@@ -22,6 +22,10 @@ export function getActionBadgeStyle(action) {
   switch (action) {
     case 'LOGIN':
       return 'bg-sky-50 text-sky-700 border-sky-200';
+    case 'LOGOUT':
+      return 'bg-slate-100 text-slate-600 border-slate-300';
+    case 'PROFILE_UPDATE':
+      return 'bg-violet-50 text-violet-700 border-violet-200';
     case 'UPLOAD':
       return 'bg-indigo-50 text-indigo-700 border-indigo-200';
     case 'SHARE':

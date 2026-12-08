@@ -1,15 +1,33 @@
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import {
   FiActivity,
   FiAlertTriangle,
   FiCheckCircle,
+  FiChevronLeft,
+  FiChevronRight,
   FiFileText,
+  FiSearch,
   FiShield,
   FiUsers
 } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import { api, getApiErrorMessage } from '../services/api.js';
 import { formatBytes, formatDateTime, getActionBadgeStyle } from '../utils/formatters.js';
+
+const ACTIONS = [
+  'ALL',
+  'LOGIN',
+  'LOGOUT',
+  'PROFILE_UPDATE',
+  'UPLOAD',
+  'SHARE',
+  'PERMISSION_UPDATE',
+  'REVOKE',
+  'VIEW',
+  'DOWNLOAD',
+  'DELETE',
+  'FAILED_ACCESS_ATTEMPT'
+];
 
 export default function AdminDashboardPage() {
   const usersCaptionId = useId();
@@ -22,31 +40,52 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('audit');
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const [ovRes, usrRes, docRes, audRes] = await Promise.all([
-          api.get('/admin/overview'),
-          api.get('/admin/users'),
-          api.get('/admin/documents'),
-          api.get('/admin/audit-logs', { params: { limit: 30 } })
-        ]);
-        if (!active) return;
-        setOverview(ovRes.data.overview);
-        setUsers(usrRes.data.users || []);
-        setDocuments(docRes.data.documents || []);
-        setAuditLogs(audRes.data.logs || []);
-      } catch (err) {
-        toast.error(getApiErrorMessage(err, 'Failed to load admin console.'));
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditAction, setAuditAction] = useState('ALL');
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPagination, setAuditPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+
+  const loadStaticOverview = useCallback(async () => {
+    try {
+      const [ovRes, usrRes, docRes] = await Promise.all([
+        api.get('/admin/overview'),
+        api.get('/admin/users'),
+        api.get('/admin/documents')
+      ]);
+      setOverview(ovRes.data.overview);
+      setUsers(usrRes.data.users || []);
+      setDocuments(docRes.data.documents || []);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Failed to load admin console.'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  const loadAuditLogs = useCallback(async () => {
+    try {
+      const res = await api.get('/admin/audit-logs', {
+        params: {
+          page: auditPage,
+          limit: 20,
+          action: auditAction,
+          search: auditSearch.trim() || undefined
+        }
+      });
+      setAuditLogs(res.data.logs || []);
+      setAuditPagination(res.data.pagination || { page: 1, totalPages: 1, total: 0 });
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Failed to load admin audit logs.'));
+    }
+  }, [auditPage, auditAction, auditSearch]);
+
+  useEffect(() => {
+    loadStaticOverview();
+  }, [loadStaticOverview]);
+
+  useEffect(() => {
+    loadAuditLogs();
+  }, [loadAuditLogs]);
 
   if (loading) {
     return <div className="h-72 animate-pulse rounded-2xl bg-slate-200" />;
@@ -117,7 +156,7 @@ export default function AdminDashboardPage() {
         </>
       )}
 
-      <div className="flex gap-2 border-b border-slate-200">
+      <div className="flex gap-2 border-b border-slate-200 overflow-x-auto">
         {[
           { id: 'audit', label: 'System Audit Logs', icon: FiActivity },
           { id: 'users', label: `Users (${users.length})`, icon: FiUsers },
@@ -129,7 +168,7 @@ export default function AdminDashboardPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
                 tab === t.id
                   ? 'border-blue-600 text-blue-600'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -143,56 +182,134 @@ export default function AdminDashboardPage() {
       </div>
 
       {tab === 'audit' && (
-        <div tabIndex={0} role="region" aria-labelledby={auditCaptionId} className="tv-table-wrapper">
-          <table className="tv-table">
-            <caption id={auditCaptionId} className="visually-hidden">
-              System-wide audit logs
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Seq</th>
-                <th scope="col">Action</th>
-                <th scope="col">Actor</th>
-                <th scope="col">Document</th>
-                <th scope="col">Timestamp</th>
-                <th scope="col">Integrity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {auditLogs.map((log) => (
-                <tr key={log.auditId}>
-                  <th scope="row" className="font-mono text-xs">
-                    #{log.sequence}
-                  </th>
-                  <td data-label="Action">
-                    <span
-                      className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${getActionBadgeStyle(
-                        log.action
-                      )}`}
-                    >
-                      {log.action}
-                    </span>
-                  </td>
-                  <td data-label="Actor" className="text-xs">
-                    {log.actor?.email || log.metadata?.attemptedEmail || 'Anonymous'}
-                  </td>
-                  <td data-label="Document" className="text-xs truncate max-w-[180px]">
-                    {log.document?.originalName || '—'}
-                  </td>
-                  <td data-label="Timestamp" className="text-xs whitespace-nowrap">
-                    {formatDateTime(log.timestamp)}
-                  </td>
-                  <td data-label="Integrity" className="text-xs font-semibold">
-                    {log.verification?.entryValid ? (
-                      <span className="text-emerald-700">Valid</span>
-                    ) : (
-                      <span className="text-red-700">Tampered</span>
-                    )}
-                  </td>
+        <div className="space-y-4">
+          <search>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setAuditPage(1);
+                loadAuditLogs();
+              }}
+              className="rounded-xl border border-slate-200 bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+            >
+              <div className="sm:col-span-2">
+                <label htmlFor="admin-audit-search" className="block text-xs font-medium text-slate-600">
+                  Search system audit events
+                </label>
+                <div className="relative mt-1">
+                  <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="admin-audit-search"
+                    type="search"
+                    value={auditSearch}
+                    onChange={(e) => {
+                      setAuditSearch(e.target.value);
+                      setAuditPage(1);
+                    }}
+                    placeholder="Filename, document ID, recipient..."
+                    className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="admin-audit-action" className="block text-xs font-medium text-slate-600">
+                  Action
+                </label>
+                <select
+                  id="admin-audit-action"
+                  value={auditAction}
+                  onChange={(e) => {
+                    setAuditAction(e.target.value);
+                    setAuditPage(1);
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  {ACTIONS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </form>
+          </search>
+
+          <div tabIndex={0} role="region" aria-labelledby={auditCaptionId} className="tv-table-wrapper">
+            <table className="tv-table">
+              <caption id={auditCaptionId} className="visually-hidden">
+                System-wide audit logs
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Seq</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Actor</th>
+                  <th scope="col">Document</th>
+                  <th scope="col">Timestamp</th>
+                  <th scope="col">Integrity</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {auditLogs.map((log) => (
+                  <tr key={log.auditId}>
+                    <th scope="row" className="font-mono text-xs">
+                      #{log.sequence}
+                    </th>
+                    <td data-label="Action">
+                      <span
+                        className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${getActionBadgeStyle(
+                          log.action
+                        )}`}
+                      >
+                        {log.action}
+                      </span>
+                    </td>
+                    <td data-label="Actor" className="text-xs">
+                      {log.actor?.email || log.metadata?.attemptedEmail || 'Anonymous'}
+                    </td>
+                    <td data-label="Document" className="text-xs truncate max-w-[180px]">
+                      {log.document?.originalName || '—'}
+                    </td>
+                    <td data-label="Timestamp" className="text-xs whitespace-nowrap">
+                      {formatDateTime(log.timestamp)}
+                    </td>
+                    <td data-label="Integrity" className="text-xs font-semibold">
+                      {log.verification?.entryValid ? (
+                        <span className="text-emerald-700">Valid</span>
+                      ) : (
+                        <span className="text-red-700">Tampered</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center justify-between text-xs text-slate-600">
+            <span>
+              Page {auditPagination.page} of {auditPagination.totalPages} ({auditPagination.total} logs)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={auditPage <= 1}
+                onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-40"
+              >
+                <FiChevronLeft className="h-4 w-4" /> Prev
+              </button>
+              <button
+                type="button"
+                disabled={auditPage >= auditPagination.totalPages}
+                onClick={() => setAuditPage((p) => p + 1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-40"
+              >
+                Next <FiChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
