@@ -383,6 +383,17 @@ export async function getDocumentDetails(req, res, next) {
       }).lean();
 
       if (!activeShare) {
+        await recordAuditEvent({
+          actorId: req.user._id,
+          action: 'FAILED_ACCESS_ATTEMPT',
+          documentId: doc._id,
+          metadata: {
+            requestedAction: 'VIEW_METADATA',
+            requestedDocumentUid: id,
+            reason: 'NO_ACTIVE_SHARE',
+            ...getRequestMeta(req)
+          }
+        });
         return next(new AppError('Access denied.', 403, 'FORBIDDEN'));
       }
       permission = activeShare.permission;

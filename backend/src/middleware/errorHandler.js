@@ -29,7 +29,11 @@ export function errorHandler(err, req, res, _next) {
   }
 
   if (statusCode >= 500 && !env.isTest) {
-    console.error('[TrustVault Error]', err);
+    const safeMsg = (err?.message || String(err)).replace(
+      /mongodb(\+srv)?:\/\/[^@\s]+@/gi,
+      'mongodb$1://<redacted>@'
+    );
+    console.error('[TrustVault Error]', safeMsg);
   }
 
   return res.status(statusCode).json({
