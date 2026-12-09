@@ -67,7 +67,11 @@ function promptMasked(questionText) {
 
     const onData = (buf) => {
       if (finished) return;
-      const str = buf.toString('utf8');
+      // Strip bracketed-paste wrappers & ANSI escape sequences so pasted secrets stay exact
+      const str = buf
+        .toString('utf8')
+        .replace(/\x1b\[20[01]~/g, '')
+        .replace(/\x1b\[[0-9;]*[A-Za-z~]/g, '');
 
       for (const ch of str) {
         if (ch === '\u0003') {
