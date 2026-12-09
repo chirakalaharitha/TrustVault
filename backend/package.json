@@ -9,7 +9,8 @@
     "dev": "node --watch src/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:init": "node src/scripts/initDb.js"
+    "db:init": "node src/scripts/initDb.js",
+    "verify:storage": "node src/scripts/verifyStorage.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
