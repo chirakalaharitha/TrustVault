@@ -32,7 +32,7 @@ if (
 }
 
 const parseOrigins = (raw) => {
-  if (!raw) return ['http://localhost:5173'];
+  if (!raw) return isProd ? [] : ['http://localhost:5173'];
   return raw
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))
