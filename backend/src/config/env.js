@@ -20,9 +20,13 @@ const parseOrigins = (raw) => {
   if (!raw) return ['http://localhost:5173'];
   return raw
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 };
+
+const rawSameSite = (process.env.COOKIE_SAMESITE || (isProd ? 'none' : 'lax')).trim().toLowerCase();
+const cookieSameSite = ['lax', 'strict', 'none'].includes(rawSameSite) ? rawSameSite : isProd ? 'none' : 'lax';
+const cookieSecure = process.env.COOKIE_SECURE === 'true' || isProd || cookieSameSite === 'none';
 
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -30,13 +34,14 @@ export const env = {
   isTest,
   port: Number(process.env.PORT || 5000),
   mongodbUri: process.env.MONGODB_URI || '',
+  mongodbDbName: process.env.MONGODB_DB_NAME || 'trustvault',
   jwtSecret:
     process.env.JWT_SECRET ||
     (isTest ? 'test-only-jwt-secret-key-at-least-32-chars-long' : 'dev-only-jwt-secret-change-in-production-32chars'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1d',
   cookieName: process.env.COOKIE_NAME || 'trustvault_token',
-  cookieSecure: process.env.COOKIE_SECURE === 'true' || isProd,
-  cookieSameSite: process.env.COOKIE_SAMESITE || (isProd ? 'none' : 'lax'),
+  cookieSecure,
+  cookieSameSite,
   corsOrigins: parseOrigins(process.env.CORS_ORIGINS || process.env.FRONTEND_URL),
   storageProvider: process.env.STORAGE_PROVIDER || (isTest ? 'local_private' : 'cloudinary'),
   cloudinary: {

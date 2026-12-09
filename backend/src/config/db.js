@@ -11,6 +11,7 @@ export async function connectDB(uriOverride) {
 
   mongoose.set('strictQuery', true);
   await mongoose.connect(uri, {
+    dbName: uriOverride ? undefined : env.mongodbDbName,
     serverSelectionTimeoutMS: 10000
   });
 

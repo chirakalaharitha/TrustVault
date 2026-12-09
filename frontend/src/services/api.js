@@ -1,6 +1,12 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api')
+  .trim()
+  .replace(/\/+$/, '');
+const API_BASE_URL =
+  rawApiBase.endsWith('/api') || rawApiBase.startsWith('/')
+    ? rawApiBase
+    : `${rawApiBase}/api`;
 
 const TOKEN_STORAGE_KEY = 'tv_session_token';
 
@@ -25,7 +31,7 @@ export function getAuthToken() {
 export const api = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
-  timeout: 30000
+  timeout: 65000
 });
 
 api.interceptors.request.use((config) => {

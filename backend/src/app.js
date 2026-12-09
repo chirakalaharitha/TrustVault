@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { env } from './config/env.js';
 import { apiRateLimiter } from './middleware/rateLimiter.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
+import { AppError } from './utils/errors.js';
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
@@ -29,8 +30,9 @@ export function createApp() {
       origin: (origin, callback) => {
         // Allow requests with no Origin header (e.g. curl, Supertest, server-to-server)
         if (!origin) return callback(null, true);
-        if (env.corsOrigins.includes(origin)) return callback(null, true);
-        return callback(new Error(`Origin ${origin} not allowed by CORS policy.`));
+        const normalizedOrigin = origin.replace(/\/+$/, '');
+        if (env.corsOrigins.includes(normalizedOrigin)) return callback(null, true);
+        return callback(new AppError(`Origin ${origin} not allowed by CORS policy.`, 403, 'CORS_REJECTED'));
       },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
