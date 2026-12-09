@@ -12,7 +12,7 @@ export async function connectDB(uriOverride) {
   mongoose.set('strictQuery', true);
   await mongoose.connect(uri, {
     dbName: uriOverride ? undefined : env.mongodbDbName,
-    serverSelectionTimeoutMS: 10000
+    serverSelectionTimeoutMS: 15000
   });
 
   // Detect whether MongoDB deployment supports multi-document ACID transactions (Replica Set / Mongos)

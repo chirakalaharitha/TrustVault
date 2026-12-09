@@ -48,8 +48,8 @@ export const env = {
   isProd,
   isTest,
   port: Number(process.env.PORT || 5000),
-  mongodbUri: process.env.MONGODB_URI || '',
-  mongodbDbName: process.env.MONGODB_DB_NAME || 'trustvault',
+  mongodbUri: (process.env.MONGODB_URI || '').trim().replace(/^['"]|['"]$/g, ''),
+  mongodbDbName: (process.env.MONGODB_DB_NAME || 'trustvault').trim(),
   jwtSecret:
     process.env.JWT_SECRET ||
     (isTest ? 'test-only-jwt-secret-key-at-least-32-chars-long' : 'dev-only-jwt-secret-change-in-production-32chars'),
