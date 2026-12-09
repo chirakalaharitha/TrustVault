@@ -187,6 +187,7 @@ function verifyNoPlaceholders(envMap) {
 async function runWizard() {
   const envPath = process.env.TRUSTVAULT_ENV_PATH || DEFAULT_ENV_PATH;
   const skipLiveVerify = process.argv.includes('--skip-verify');
+  const cloudinaryOnly = process.argv.includes('--cloudinary-only');
 
   console.log('==================================================');
   console.log(' TrustVault Secure Local Setup Wizard');
@@ -201,47 +202,45 @@ async function runWizard() {
     baseContent = fs.readFileSync(EXAMPLE_ENV_PATH, 'utf8');
   }
 
-  console.log('--- Step 1: MongoDB Atlas ---');
-  const mongodbUri = await promptNonEmpty({
-    label: 'Paste MongoDB Atlas SRV connection string (input hidden)',
-    masked: true,
-    validate: (val) => {
-      if (!val.startsWith('mongodb+srv://') && !val.startsWith('mongodb://')) {
-        return 'Connection string must start with mongodb+srv:// or mongodb://';
+  const updates = { STORAGE_PROVIDER: 'cloudinary' };
+
+  if (!cloudinaryOnly) {
+    console.log('--- Step 1: MongoDB Atlas ---');
+    updates.MONGODB_URI = await promptNonEmpty({
+      label: 'Paste MongoDB Atlas SRV connection string (input hidden)',
+      masked: true,
+      validate: (val) => {
+        if (!val.startsWith('mongodb+srv://') && !val.startsWith('mongodb://')) {
+          return 'Connection string must start with mongodb+srv:// or mongodb://';
+        }
+        if (val.includes('<username>') || val.includes('<db_password>') || val.includes('<password>') || val.includes('xxxxxx')) {
+          return 'Replace all placeholder tokens (<username>, <db_password>, xxxxxx) before submitting.';
+        }
+        return null;
       }
-      if (val.includes('<username>') || val.includes('<db_password>') || val.includes('<password>') || val.includes('xxxxxx')) {
-        return 'Replace all placeholder tokens (<username>, <db_password>, xxxxxx) before submitting.';
-      }
-      return null;
-    }
-  });
+    });
+  }
 
   console.log('\n--- Step 2: Cloudinary Private Storage ---');
-  const cloudName = await promptNonEmpty({
+  updates.CLOUDINARY_CLOUD_NAME = await promptNonEmpty({
     label: 'Cloudinary Cloud Name',
     masked: false,
     validate: (val) => (val.includes('your_') ? 'Replace placeholder value.' : null)
   });
 
-  const apiKey = await promptNonEmpty({
+  updates.CLOUDINARY_API_KEY = await promptNonEmpty({
     label: 'Cloudinary API Key',
     masked: false,
     validate: (val) => (val.includes('your_') ? 'Replace placeholder value.' : null)
   });
 
-  const apiSecret = await promptNonEmpty({
+  updates.CLOUDINARY_API_SECRET = await promptNonEmpty({
     label: 'Cloudinary API Secret (input hidden)',
     masked: true,
     validate: (val) => (val.includes('your_') ? 'Replace placeholder value.' : null)
   });
 
-  const nextContent = updateEnvContent(baseContent, {
-    MONGODB_URI: mongodbUri,
-    STORAGE_PROVIDER: 'cloudinary',
-    CLOUDINARY_CLOUD_NAME: cloudName,
-    CLOUDINARY_API_KEY: apiKey,
-    CLOUDINARY_API_SECRET: apiSecret
-  });
+  const nextContent = updateEnvContent(baseContent, updates);
 
   fs.writeFileSync(envPath, nextContent, { encoding: 'utf8', mode: 0o600 });
   console.log('\n[setup] Updated 5 variables in backend/.env (JWT_SECRET and other settings preserved).');
