@@ -16,6 +16,21 @@ if (isProd && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
   throw new Error('FATAL: JWT_SECRET must be at least 32 characters in production.');
 }
 
+const resolvedStorageProvider = process.env.STORAGE_PROVIDER || (isTest ? 'local_private' : 'cloudinary');
+if (isProd && resolvedStorageProvider !== 'cloudinary') {
+  throw new Error('FATAL: Production deployments must use STORAGE_PROVIDER=cloudinary.');
+}
+if (
+  isProd &&
+  (!process.env.CLOUDINARY_CLOUD_NAME ||
+    !process.env.CLOUDINARY_API_KEY ||
+    !process.env.CLOUDINARY_API_SECRET)
+) {
+  throw new Error(
+    'FATAL: CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET are required in production.'
+  );
+}
+
 const parseOrigins = (raw) => {
   if (!raw) return ['http://localhost:5173'];
   return raw
@@ -43,7 +58,7 @@ export const env = {
   cookieSecure,
   cookieSameSite,
   corsOrigins: parseOrigins(process.env.CORS_ORIGINS || process.env.FRONTEND_URL),
-  storageProvider: process.env.STORAGE_PROVIDER || (isTest ? 'local_private' : 'cloudinary'),
+  storageProvider: resolvedStorageProvider,
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
     apiKey: process.env.CLOUDINARY_API_KEY || '',

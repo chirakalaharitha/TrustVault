@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-const rawApiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api')
+const fallbackApiBase = import.meta.env.PROD ? '/api' : 'http://localhost:5000/api';
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || fallbackApiBase)
   .trim()
   .replace(/\/+$/, '');
 const API_BASE_URL =
