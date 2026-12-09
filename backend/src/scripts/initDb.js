@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 import { connectDB, disconnectDB } from '../config/db.js';
@@ -11,7 +12,7 @@ import { GENESIS_PREVIOUS_HASH } from '../utils/canonicalHash.js';
 
 async function initDatabase() {
   await connectDB();
-  console.log('[db:init] Connected to MongoDB. Syncing indexes...');
+  console.log(`[db:init] Connected to MongoDB database "${mongoose.connection.name}". Syncing indexes...`);
 
   await Promise.all([
     User.syncIndexes(),
@@ -52,6 +53,7 @@ async function initDatabase() {
 }
 
 initDatabase().catch((err) => {
-  console.error('[db:init] Initialization failed:', err);
+  const safeMsg = (err?.message || String(err)).replace(/mongodb(\+srv)?:\/\/[^@\s]+@/gi, 'mongodb$1://<redacted>@');
+  console.error('[db:init] Initialization failed:', safeMsg);
   process.exit(1);
 });
