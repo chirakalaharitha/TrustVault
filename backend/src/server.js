@@ -7,21 +7,40 @@ function sanitizeErrorMessage(err) {
   return msg.replace(/mongodb(\+srv)?:\/\/[^@\s]+@/gi, 'mongodb$1://<redacted>@');
 }
 
-async function startServer() {
-  try {
-    const conn = await connectDB();
-    console.log(
-      `[TrustVault] Connected to MongoDB Atlas (database: "${conn.name}", transactions: ${isTransactionSupported()}).`
-    );
-
-    const app = createApp();
-    app.listen(env.port, () => {
-      console.log(`[TrustVault] Server listening on port ${env.port} (${env.nodeEnv})`);
-    });
-  } catch (err) {
-    console.error('[TrustVault] Failed to start server:', sanitizeErrorMessage(err));
-    process.exit(1);
+async function connectWithRetry() {
+  const retryDelayMs = 5000;
+  while (true) {
+    try {
+      const conn = await connectDB();
+      console.log(
+        `[TrustVault] Connected to MongoDB Atlas (database: "${conn.name}", transactions: ${isTransactionSupported()}).`
+      );
+      return;
+    } catch (err) {
+      console.error(
+        `[TrustVault] MongoDB connection error (retrying in ${retryDelayMs / 1000}s):`,
+        sanitizeErrorMessage(err)
+      );
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
   }
+}
+
+function startServer() {
+  const app = createApp();
+
+  // Bind immediately to 0.0.0.0:$PORT so Render health checks succeed without waiting on DB cold start
+  const server = app.listen(env.port, '0.0.0.0', () => {
+    console.log(`[TrustVault] Server listening on 0.0.0.0:${env.port} (${env.nodeEnv})`);
+  });
+
+  server.on('error', (err) => {
+    console.error('[TrustVault] HTTP server error:', sanitizeErrorMessage(err));
+    process.exit(1);
+  });
+
+  // Initiate real MongoDB Atlas connection immediately after HTTP port is bound
+  connectWithRetry();
 }
 
 startServer();
