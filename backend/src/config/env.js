@@ -32,7 +32,9 @@ if (
 }
 
 const parseOrigins = (raw) => {
-  if (!raw) return isProd ? [] : ['http://localhost:5173'];
+  if (!raw) {
+    return isProd ? ['https://trustvault-sepia-chi.vercel.app'] : ['http://localhost:5173'];
+  }
   return raw
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))
