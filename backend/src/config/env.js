@@ -45,12 +45,35 @@ const rawSameSite = (process.env.COOKIE_SAMESITE || (isProd ? 'none' : 'lax')).t
 const cookieSameSite = ['lax', 'strict', 'none'].includes(rawSameSite) ? rawSameSite : isProd ? 'none' : 'lax';
 const cookieSecure = process.env.COOKIE_SECURE === 'true' || isProd || cookieSameSite === 'none';
 
+export function normalizeMongoUri(raw) {
+  const trimmed = (raw || '').trim().replace(/^['"]|['"]$/g, '');
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(mongodb(?:\+srv)?:\/\/)([^/?#]+)(.*)$/i);
+  if (!match) return trimmed;
+
+  const [, scheme, authority, tail] = match;
+  const lastAt = authority.lastIndexOf('@');
+  if (lastAt === -1) return trimmed;
+
+  const userInfo = authority.slice(0, lastAt);
+  const hostPort = authority.slice(lastAt + 1);
+  const firstColon = userInfo.indexOf(':');
+  if (firstColon === -1) return trimmed;
+
+  const username = userInfo.slice(0, firstColon);
+  const password = userInfo.slice(firstColon + 1);
+  if (!password.includes('@')) return trimmed;
+
+  const safePassword = password.replace(/@/g, '%40');
+  return `${scheme}${username}:${safePassword}@${hostPort}${tail}`;
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProd,
   isTest,
   port: Number(process.env.PORT || 5000),
-  mongodbUri: (process.env.MONGODB_URI || '').trim().replace(/^['"]|['"]$/g, ''),
+  mongodbUri: normalizeMongoUri(process.env.MONGODB_URI),
   mongodbDbName: (process.env.MONGODB_DB_NAME || 'trustvault').trim(),
   jwtSecret:
     process.env.JWT_SECRET ||
