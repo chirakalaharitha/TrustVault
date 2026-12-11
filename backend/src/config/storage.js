@@ -5,6 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { Readable } from 'stream';
 import { env } from './env.js';
+import { AppError } from '../utils/errors.js';
 
 let cloudinaryConfigured = false;
 
@@ -91,7 +92,16 @@ export async function uploadPrivateObject({ buffer, documentUid, extension, mime
         invalidate: true
       },
       (error, uploadResult) => {
-        if (error) return reject(error);
+        if (error) {
+          console.error('[TrustVault Storage] Cloudinary upload failed:', error.message || error);
+          return reject(
+            new AppError(
+              'Private cloud storage upload failed. Check Cloudinary configuration.',
+              502,
+              'STORAGE_UPLOAD_ERROR'
+            )
+          );
+        }
         return resolve(uploadResult);
       }
     );
