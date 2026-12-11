@@ -61,3 +61,17 @@ This log documents the engineering prompts, AI-generated designs, identified gap
 - **What Was Incorrect or Incomplete:** Inspection of `cloudinary/lib/utils/index.js` revealed that passing `format: extension` for `resource_type: 'raw'` uploads causes Cloudinary to append the extension to `public_id` while `private_download_url(storageKey, extension)` could double-append `.ext`; additionally, `logout()` previously lacked an explicit `LOGOUT` audit record, and `AuditChainHead` lacked optimistic compare-and-swap protection across concurrent writers.
 - **How Implementation Was Corrected:** Updated `backend/src/config/storage.js` to embed `.${extension}` in `public_id` for `raw` resources and omit duplicate `format` when generating `private_download_url`; updated `auditService.js` to perform optimistic compare-and-swap (`findOneAndUpdate` matching `sequence` and `lastHash`) inside `runInTransaction`; added `LOGOUT` audit logging, profile/password rotation endpoints, and expanded `security.test.js` (6/6 passing tests + live HTTP proxy smoke test).
 - **Relevant Git Commit:** `c13ddd4` (`feat(hardening): add profile/password rotation, logout audit, CAS chain head, search/pagination, and drag-drop upload`)
+
+---
+
+## Entry 7 — Live Production Deployment Troubleshooting (Render Port Binding, CORS, URI `@`-Encoding, and Cloudinary Env Trimming)
+- **Date:** 2026-12-11
+- **Prompt Given to AI:** Diagnose Render `/api/health` timeouts (`0 bytes received`), `403 CORS_REJECTED` against Vercel (`https://trustvault-sepia-chi.vercel.app`), `querySrv ENOTFOUND _mongodb._tcp.fa7` on Atlas SRV parsing, and `500 INTERNAL_ERROR` on live Cloudinary uploads; verify end-to-end production flows.
+- **What AI Generated / Suggested:** Identified four sequential production deployment issues and verified each fix live against Render, MongoDB Atlas (`trustvault`), Cloudinary, and Vercel.
+- **What Was Incorrect or Incomplete:**
+  1. `server.js` awaited `connectDB()` before calling `app.listen(...)` and omitted `'0.0.0.0'`, causing Render health probes to time out whenever Atlas failed to connect.
+  2. `CORS_ORIGINS` on Render initially rejected `https://trustvault-sepia-chi.vercel.app`.
+  3. An unescaped `@` inside the Atlas password in Render's `MONGODB_URI` split the URI host at `@fa7` (`querySrv ENOTFOUND _mongodb._tcp.fa7`).
+  4. `CLOUDINARY_*` and `JWT_SECRET` environment variables lacked defensive `.trim()` / quote stripping and clean `502 STORAGE_UPLOAD_ERROR` handling.
+- **How Implementation Was Corrected:** Updated `server.js` and `app.js` to bind `0.0.0.0:$PORT` immediately with `/api/health` reporting live DB status (`1728ab9`), configured `https://trustvault-sepia-chi.vercel.app` in `render.yaml` and `env.js` (`5f6763d`), added `normalizeMongoUri` with unit tests in `env.test.js` (`17b7923`), and trimmed `CLOUDINARY_*`/`JWT_SECRET` env vars with structured `storage.js` error logging (`86ba15d`). Verified live E2E production tests (`200` health with `database: connected`, registration, Cloudinary upload, `403` pre-share, `200` VIEW / `403` DOWNLOAD, `200` DOWNLOAD, immediate `403` revocation, SHA-256 audit verify `true`, delete cleanup, and `401` post-logout).
+- **Relevant Git Commits:** `1728ab9`, `5f6763d`, `17b7923`, `86ba15d`

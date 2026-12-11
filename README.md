@@ -2,6 +2,14 @@
 
 **TrustVault** is a production-quality, security-first document vault and sharing platform built for the Snovasys Individual Hackathon. It enforces strict owner-only document governance, real-time server-side authorization on every view/download stream, immediate access revocation, private cloud object storage, and a SHA-256 hash-chained tamper-evident audit ledger.
 
+## Live Deployment
+
+- **Frontend (Vercel):** https://trustvault-sepia-chi.vercel.app
+- **Backend API (Render):** https://trustvault-api-bof7.onrender.com
+- **Health Check:** https://trustvault-api-bof7.onrender.com/api/health
+- **Database:** MongoDB Atlas (`trustvault`)
+- **Private Storage:** Cloudinary Authenticated Storage (`type: 'authenticated'`)
+
 ---
 
 ## Key Features
