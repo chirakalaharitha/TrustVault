@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "build:render": "npm ci --omit=dev && npm --prefix ../frontend ci --include=dev && npm --prefix ../frontend run build",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:init": "node src/scripts/initDb.js",

@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -13,6 +16,10 @@ import documentRoutes from './routes/documentRoutes.js';
 import shareRoutes from './routes/shareRoutes.js';
 import auditRoutes from './routes/auditRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const frontendDistPath = path.resolve(__dirname, '../../frontend/dist');
 
 function getDatabaseStatus() {
   switch (mongoose.connection.readyState) {
@@ -40,32 +47,50 @@ function requireDatabaseConnection(req, res, next) {
 
 export function createApp() {
   const app = express();
+  const hasFrontendDist = !env.isTest && fs.existsSync(path.join(frontendDistPath, 'index.html'));
 
   // Respect X-Forwarded-* headers behind Render / reverse proxies
   app.set('trust proxy', 1);
 
   app.use(
     helmet({
+      contentSecurityPolicy: {
+        directives: {
+          ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+          'img-src': ["'self'", 'data:', 'blob:'],
+          'frame-src': ["'self'", 'blob:'],
+          'connect-src': ["'self'", 'https://trustvault-api-bof7.onrender.com']
+        }
+      },
       crossOriginResourcePolicy: { policy: 'cross-origin' }
     })
   );
 
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        // Allow requests with no Origin header (e.g. curl, Supertest, server-to-server)
-        if (!origin) return callback(null, true);
-        const normalizedOrigin = origin.replace(/\/+$/, '');
-        if (env.corsOrigins.includes(normalizedOrigin)) return callback(null, true);
-        return callback(new AppError(`Origin ${origin} not allowed by CORS policy.`, 403, 'CORS_REJECTED'));
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization']
+    cors((req, callback) => {
+      const origin = req.header('Origin');
+      if (!origin) {
+        return callback(null, { origin: false });
+      }
+
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      const host = req.get('host');
+      const sameOrigin = host ? `${req.protocol}://${host}` : '';
+
+      if (normalizedOrigin === sameOrigin || env.corsOrigins.includes(normalizedOrigin)) {
+        return callback(null, {
+          origin: true,
+          credentials: true,
+          methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+          allowedHeaders: ['Content-Type', 'Authorization']
+        });
+      }
+
+      return callback(new AppError(`Origin ${origin} not allowed by CORS policy.`, 403, 'CORS_REJECTED'));
     })
   );
 
-  // Register lightweight health endpoints BEFORE rate limiting and DB guards
+  // Register lightweight health endpoint BEFORE rate limiting and DB guards
   app.get('/api/health', (req, res) => {
     res.status(200).json({
       success: true,
@@ -73,15 +98,8 @@ export function createApp() {
       status: 'healthy',
       database: getDatabaseStatus(),
       environment: env.nodeEnv,
+      frontendServed: hasFrontendDist,
       timestamp: new Date().toISOString()
-    });
-  });
-
-  app.get('/', (req, res) => {
-    res.status(200).json({
-      success: true,
-      service: 'TrustVault API',
-      health: '/api/health'
     });
   });
 
@@ -98,7 +116,34 @@ export function createApp() {
   app.use('/api/audit', auditRoutes);
   app.use('/api/admin', adminRoutes);
 
-  app.use(notFoundHandler);
+  // Ensure unmatched /api/* routes always return JSON 404 rather than HTML SPA fallback
+  app.use('/api', notFoundHandler);
+
+  if (hasFrontendDist) {
+    app.use(
+      express.static(frontendDistPath, {
+        maxAge: '1d',
+        index: false
+      })
+    );
+
+    // React Router SPA fallback for all non-API GET routes
+    app.get('*', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(frontendDistPath, 'index.html'));
+    });
+  } else {
+    app.get('/', (req, res) => {
+      res.status(200).json({
+        success: true,
+        service: 'TrustVault API',
+        health: '/api/health'
+      });
+    });
+
+    app.use(notFoundHandler);
+  }
+
   app.use(errorHandler);
 
   return app;

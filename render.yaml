@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     rootDir: backend
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm run build:render
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
